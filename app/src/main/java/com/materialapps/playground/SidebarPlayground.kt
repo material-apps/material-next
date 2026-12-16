@@ -434,7 +434,8 @@ private fun SidebarNextDemo(
                                             // Accumulate deltas instead of absolute positions:
                                             // the overlay moves with the translated page, so
                                             // absolute coordinates are re-mapped each frame.
-                                            val deltaX = change.positionChange().x
+                                            val deltaX =
+                                                (change.position - change.previousPosition).x
                                             dragX += deltaX
                                             tracker.addPosition(
                                                 change.uptimeMillis,
