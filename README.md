@@ -4,8 +4,8 @@ Repository containing the Material Playground app and the Material Next spec (wo
 
 ## License
 
-- **App and website source code:** Apache License 2.0 — see [`LICENSE`](LICENSE).
-- **Material Next spec, style, and skill text:** Creative Commons Attribution 4.0 International — see [`spec/LICENSE`](spec/LICENSE).
+- **App, website, and skill:** Apache License 2.0 — see [`LICENSE`](LICENSE).
+- **Spec and style text:** Creative Commons Attribution 4.0 International — see [`spec/LICENSE`](spec/LICENSE).
 
 ### Attribution
 

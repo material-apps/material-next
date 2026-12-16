@@ -20,6 +20,11 @@ import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Menu
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.outlined.Favorite
+import androidx.compose.material.icons.outlined.Home
+import androidx.compose.material.icons.outlined.Info
+import androidx.compose.material.icons.outlined.Search
+import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material3.Badge
 import androidx.compose.material3.DrawerValue
 import androidx.compose.material3.HorizontalDivider
@@ -51,15 +56,16 @@ import kotlinx.coroutines.launch
 private data class Destination(
     val label: String,
     val icon: ImageVector,
+    val selectedIcon: ImageVector,
     val badge: String? = null,
 )
 
 private val destinations = listOf(
-    Destination("Home", Icons.Filled.Home),
-    Destination("Search", Icons.Filled.Search),
-    Destination("Favorites", Icons.Filled.Favorite, badge = "3"),
-    Destination("Info", Icons.Filled.Info),
-    Destination("Settings", Icons.Filled.Settings),
+    Destination("Home", Icons.Outlined.Home, Icons.Filled.Home),
+    Destination("Search", Icons.Outlined.Search, Icons.Filled.Search),
+    Destination("Favorites", Icons.Outlined.Favorite, Icons.Filled.Favorite, badge = "3"),
+    Destination("Info", Icons.Outlined.Info, Icons.Filled.Info),
+    Destination("Settings", Icons.Outlined.Settings, Icons.Filled.Settings),
 )
 
 /** The last destination sits below a divider, so the first group is indices 0..3. */
@@ -190,7 +196,7 @@ private fun DrawerDestinationItem(
         onClick = onClick,
         icon = {
             Icon(
-                imageVector = destination.icon,
+                imageVector = if (selected) destination.selectedIcon else destination.icon,
                 contentDescription = null,
             )
         },
@@ -230,6 +236,18 @@ private fun SidebarExplanation(
         )
 
         Text(
+            text = "Status and usage",
+            style = MaterialTheme.typography.titleMedium,
+        )
+        Text(
+            text = "Material 3 Expressive no longer recommends the navigation drawer; an " +
+                "expanded navigation rail is preferred. This playground shows the stock " +
+                "drawer as a fallback reference.",
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+
+        Text(
             text = "Dimensions and tokens",
             style = MaterialTheme.typography.titleMedium,
         )
@@ -239,6 +257,15 @@ private fun SidebarExplanation(
         BulletText(
             "Items: 56dp tall with single-line labels, a 24dp icon before the label, and an " +
                 "optional badge at the end.",
+        )
+        BulletText(
+            "Icons: optional, but use them for all destinations or none, always before the " +
+                "label. Selected destinations show the filled icon; unselected destinations " +
+                "show the outlined icon.",
+        )
+        BulletText(
+            "Labels: required and single-line. Truncate with an ellipsis — never wrap or " +
+                "shrink the text.",
         )
         BulletText(
             "Active indicator: 56 × 336dp pill with a 28dp radius in secondaryContainer. " +
@@ -318,16 +345,21 @@ private val SIDEBAR_CODE = """
         drawerState = drawerState,
         drawerContent = {
             ModalDrawerSheet(drawerState = drawerState) {
+                val selected = selectedIndex == 0
                 NavigationDrawerItem(
                     label = { Text("Home") },
-                    selected = selectedIndex == 0,
+                    selected = selected,
                     onClick = {
                         selectedIndex = 0
                         scope.launch { drawerState.close() }
                     },
                     icon = {
                         Icon(
-                            imageVector = Icons.Filled.Home,
+                            imageVector = if (selected) {
+                                Icons.Filled.Home
+                            } else {
+                                Icons.Outlined.Home
+                            },
                             contentDescription = null,
                         )
                     },
