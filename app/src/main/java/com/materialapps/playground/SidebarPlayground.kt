@@ -1,16 +1,33 @@
-@file:OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
+@file:OptIn(
+    androidx.compose.material3.ExperimentalMaterial3Api::class,
+    androidx.compose.material3.ExperimentalMaterial3ExpressiveApi::class,
+)
 
 package com.materialapps.playground
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.AnimationSpec
+import androidx.compose.animation.core.AnimationVector1D
+import androidx.compose.foundation.background
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
@@ -36,21 +53,37 @@ import androidx.compose.material3.ModalNavigationDrawer
 import androidx.compose.material3.NavigationDrawerItem
 import androidx.compose.material3.NavigationDrawerItemDefaults
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SegmentedButton
+import androidx.compose.material3.SegmentedButtonDefaults
+import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.rememberDrawerState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.util.VelocityTracker
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
+import kotlin.math.abs
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 
 private data class Destination(
@@ -71,17 +104,53 @@ private val destinations = listOf(
 /** The last destination sits below a divider, so the first group is indices 0..3. */
 private const val DIVIDER_BEFORE_INDEX = 4
 
+/** Width of the leading-edge gesture zone that opens the Next sidebar. */
+private val EDGE_SWIPE_WIDTH = 24.dp
+
+/** Fling speed above which a released drag settles in the fling direction. */
+private val FLING_VELOCITY_THRESHOLD = 400.dp
+
+/** Extra bottom room on explanation pages so content scrolls clear of the mode switch. */
+private val EXPLANATION_BOTTOM_PADDING = 88.dp
+
 /**
- * Sidebar playground: a stock Material 3 modal navigation drawer over fake destination content.
- * The drawer, its items, colors, shape, width, and scrim all use Compose Material3 defaults.
+ * Sidebar playground: a stock Material 3 modal navigation drawer over fake destination content,
+ * with a bottom mode switch to compare it against the Material Next reveal sidebar.
+ * The stock branch uses Compose Material3 defaults; the Next branch is a draft prototype.
  */
 @Composable
 fun SidebarPlayground(
     onExit: () -> Unit,
 ) {
+    var isNext by rememberSaveable { mutableStateOf(false) }
+    var selectedIndex by rememberSaveable { mutableStateOf(0) }
+
+    if (isNext) {
+        SidebarNextDemo(
+            selectedIndex = selectedIndex,
+            onSelect = { selectedIndex = it },
+            onExit = onExit,
+            onModeSelected = { isNext = it },
+        )
+    } else {
+        SidebarStockDemo(
+            selectedIndex = selectedIndex,
+            onSelect = { selectedIndex = it },
+            onExit = onExit,
+            onModeSelected = { isNext = it },
+        )
+    }
+}
+
+@Composable
+private fun SidebarStockDemo(
+    selectedIndex: Int,
+    onSelect: (Int) -> Unit,
+    onExit: () -> Unit,
+    onModeSelected: (Boolean) -> Unit,
+) {
     val drawerState = rememberDrawerState(DrawerValue.Closed)
     val scope = rememberCoroutineScope()
-    var selectedIndex by rememberSaveable { mutableStateOf(0) }
 
     // Back closes the drawer through the predictive-back support in ModalDrawerSheet; only when
     // the drawer is closed does back leave the playground.
@@ -90,7 +159,7 @@ fun SidebarPlayground(
     }
 
     fun select(index: Int) {
-        selectedIndex = index
+        onSelect(index)
         scope.launch { drawerState.close() }
     }
 
@@ -98,80 +167,409 @@ fun SidebarPlayground(
         drawerState = drawerState,
         drawerContent = {
             ModalDrawerSheet(drawerState = drawerState) {
-                Column(
-                    modifier = Modifier
-                        .fillMaxHeight()
-                        .verticalScroll(rememberScrollState())
-                        .padding(vertical = 12.dp),
-                ) {
-                    Text(
-                        text = "Sidebar",
-                        style = MaterialTheme.typography.titleSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.padding(
-                            start = 28.dp,
-                            top = 16.dp,
-                            end = 16.dp,
-                            bottom = 8.dp,
-                        ),
-                    )
-                    destinations.forEachIndexed { index, destination ->
-                        if (index == DIVIDER_BEFORE_INDEX) {
-                            HorizontalDivider(
-                                modifier = Modifier.padding(
-                                    start = 28.dp,
-                                    top = 8.dp,
-                                    end = 28.dp,
-                                    bottom = 8.dp,
-                                ),
-                            )
-                        }
-                        DrawerDestinationItem(
-                            destination = destination,
-                            selected = index == selectedIndex,
-                            onClick = { select(index) },
-                        )
-                    }
-                }
+                DrawerDestinationsContent(
+                    selectedIndex = selectedIndex,
+                    onSelect = { index -> select(index) },
+                    modifier = Modifier.fillMaxHeight(),
+                )
             }
         },
     ) {
-        Scaffold(
-            topBar = {
-                TopAppBar(
-                    title = {
-                        Text(
-                            text = destinations[selectedIndex].label,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                    },
-                    navigationIcon = {
-                        IconButton(
-                            onClick = { scope.launch { drawerState.open() } },
-                        ) {
-                            Icon(
-                                imageVector = Icons.Filled.Menu,
-                                contentDescription = "Open navigation drawer",
+        Box(modifier = Modifier.fillMaxSize()) {
+            Scaffold(
+                topBar = {
+                    TopAppBar(
+                        title = {
+                            Text(
+                                text = destinations[selectedIndex].label,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
                             )
-                        }
-                    },
-                    actions = {
-                        IconButton(onClick = onExit) {
-                            Icon(
-                                imageVector = Icons.Filled.Close,
-                                contentDescription = "Exit playground",
-                            )
-                        }
-                    },
+                        },
+                        navigationIcon = {
+                            IconButton(
+                                onClick = { scope.launch { drawerState.open() } },
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Filled.Menu,
+                                    contentDescription = "Open navigation drawer",
+                                )
+                            }
+                        },
+                        actions = {
+                            IconButton(onClick = onExit) {
+                                Icon(
+                                    imageVector = Icons.Filled.Close,
+                                    contentDescription = "Exit playground",
+                                )
+                            }
+                        },
+                    )
+                },
+            ) { padding ->
+                SidebarExplanation(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(padding),
                 )
-            },
-        ) { padding ->
-            SidebarExplanation(
+            }
+            SidebarModeSwitch(
+                isNext = false,
+                onModeSelected = onModeSelected,
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .navigationBarsPadding()
+                    .padding(bottom = 16.dp),
+            )
+        }
+    }
+}
+
+@Composable
+private fun SidebarNextDemo(
+    selectedIndex: Int,
+    onSelect: (Int) -> Unit,
+    onExit: () -> Unit,
+    onModeSelected: (Boolean) -> Unit,
+) {
+    val progress = remember { Animatable(0f) }
+    val scope = rememberCoroutineScope()
+    val controller = remember(scope, progress) { RevealController(scope, progress) }
+    val spatialSpec = MaterialTheme.motionScheme.defaultSpatialSpec<Float>()
+    val ltr = LocalLayoutDirection.current == LayoutDirection.Ltr
+    val density = LocalDensity.current
+    val flingThresholdPx = with(density) { FLING_VELOCITY_THRESHOLD.toPx() }
+
+    var gestureActive by remember { mutableStateOf(false) }
+    val overlayVisible by remember {
+        derivedStateOf { progress.value > 0f || gestureActive }
+    }
+
+    fun settle(velocityX: Float) {
+        val target = when {
+            velocityX > flingThresholdPx -> 1f
+            velocityX < -flingThresholdPx -> 0f
+            progress.value > 0.5f -> 1f
+            else -> 0f
+        }
+        controller.animateTo(target, spatialSpec)
+    }
+
+    BackHandler {
+        if (progress.value > 0f) {
+            controller.animateTo(0f, spatialSpec)
+        } else {
+            onExit()
+        }
+    }
+
+    BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+        val drawerWidth = minOf(360.dp, maxWidth * 0.82f)
+        val drawerWidthPx = with(density) { drawerWidth.toPx() }
+        val rootWidthPx = with(density) { maxWidth.toPx() }
+        val directionSign = if (ltr) 1f else -1f
+
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .pointerInput(drawerWidthPx, rootWidthPx, ltr) {
+                    val edgePx = EDGE_SWIPE_WIDTH.toPx()
+                    awaitEachGesture {
+                        val down = awaitFirstDown(requireUnconsumed = false)
+                        val atLeadingEdge = if (ltr) {
+                            down.position.x <= edgePx
+                        } else {
+                            down.position.x >= rootWidthPx - edgePx
+                        }
+                        if (progress.value > 0f || !atLeadingEdge) {
+                            return@awaitEachGesture
+                        }
+
+                        val pointerId = down.id
+                        val tracker = VelocityTracker()
+                        tracker.addPosition(down.uptimeMillis, down.position)
+                        val downX = down.position.x
+                        val startProgress = progress.value
+                        var dragging = false
+
+                        while (true) {
+                            val event = awaitPointerEvent()
+                            val change = event.changes.firstOrNull { it.id == pointerId }
+                                ?: return@awaitEachGesture
+                            tracker.addPosition(change.uptimeMillis, change.position)
+                            if (!change.pressed) {
+                                if (dragging) {
+                                    change.consume()
+                                    settle(tracker.calculateVelocity().x * directionSign)
+                                }
+                                return@awaitEachGesture
+                            }
+                            if (!dragging) {
+                                if (change.isConsumed) return@awaitEachGesture
+                                val dx = change.position.x - downX
+                                if (abs(dx) > viewConfiguration.touchSlop) {
+                                    dragging = true
+                                    change.consume()
+                                    val next = (startProgress +
+                                        directionSign * dx / drawerWidthPx).coerceIn(0f, 1f)
+                                    controller.snapTo(next)
+                                }
+                            } else {
+                                change.consume()
+                                val dx = change.position.x - downX
+                                val next = (startProgress +
+                                    directionSign * dx / drawerWidthPx).coerceIn(0f, 1f)
+                                controller.snapTo(next)
+                            }
+                        }
+                    }
+                },
+        ) {
+            // Stationary underlay: the sidebar never moves or animates itself.
+            Box(
+                modifier = Modifier
+                    .align(if (ltr) Alignment.TopStart else Alignment.TopEnd)
+                    .fillMaxHeight()
+                    .width(drawerWidth)
+                    .background(MaterialTheme.colorScheme.surfaceContainerLow),
+            ) {
+                DrawerDestinationsContent(
+                    selectedIndex = selectedIndex,
+                    onSelect = { index ->
+                        onSelect(index)
+                        controller.animateTo(0f, spatialSpec)
+                    },
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .windowInsetsPadding(WindowInsets.safeDrawing),
+                )
+            }
+
+            // Moving page layer drawn above the underlay: pure translation driven by progress.
+            Box(
                 modifier = Modifier
                     .fillMaxSize()
-                    .padding(padding),
+                    .graphicsLayer {
+                        translationX = progress.value * drawerWidthPx * directionSign
+                        val corner = 16.dp * progress.value
+                        shape = if (ltr) {
+                            RoundedCornerShape(topStart = corner, bottomStart = corner)
+                        } else {
+                            RoundedCornerShape(topEnd = corner, bottomEnd = corner)
+                        }
+                        clip = true
+                        shadowElevation = 1.dp.toPx() * progress.value
+                    }
+                    .background(MaterialTheme.colorScheme.surface),
+            ) {
+                Scaffold(
+                    containerColor = MaterialTheme.colorScheme.surface,
+                    topBar = {
+                        TopAppBar(
+                            title = {
+                                Text(
+                                    text = destinations[selectedIndex].label,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            },
+                            navigationIcon = {
+                                IconButton(
+                                    onClick = { controller.animateTo(1f, spatialSpec) },
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Filled.Menu,
+                                        contentDescription = "Open navigation drawer",
+                                    )
+                                }
+                            },
+                            actions = {
+                                IconButton(onClick = onExit) {
+                                    Icon(
+                                        imageVector = Icons.Filled.Close,
+                                        contentDescription = "Exit playground",
+                                    )
+                                }
+                            },
+                        )
+                    },
+                ) { padding ->
+                    SidebarNextExplanation(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .padding(padding),
+                    )
+                }
+                SidebarModeSwitch(
+                    isNext = true,
+                    onModeSelected = onModeSelected,
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .navigationBarsPadding()
+                        .padding(bottom = 16.dp),
+                )
+                if (overlayVisible) {
+                    // Inert page overlay: the page is not interactive while the sidebar is open.
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .pointerInput(drawerWidthPx, ltr) {
+                                val sign = if (ltr) 1f else -1f
+                                awaitEachGesture {
+                                    val down = awaitFirstDown(requireUnconsumed = false)
+                                    down.consume()
+                                    gestureActive = true
+                                    val pointerId = down.id
+                                    val tracker = VelocityTracker()
+                                    var dragX = 0f
+                                    tracker.addPosition(down.uptimeMillis, Offset.Zero)
+                                    val startProgress = progress.value
+                                    var dragging = false
+                                    try {
+                                        while (true) {
+                                            val event = awaitPointerEvent()
+                                            val change = event.changes.firstOrNull {
+                                                it.id == pointerId
+                                            } ?: break
+                                            // Accumulate deltas instead of absolute positions:
+                                            // the overlay moves with the translated page, so
+                                            // absolute coordinates are re-mapped each frame.
+                                            val deltaX = change.positionChange().x
+                                            dragX += deltaX
+                                            tracker.addPosition(
+                                                change.uptimeMillis,
+                                                Offset(dragX, 0f),
+                                            )
+                                            change.consume()
+                                            if (!change.pressed) {
+                                                if (dragging) {
+                                                    settle(
+                                                        tracker.calculateVelocity().x * sign,
+                                                    )
+                                                } else {
+                                                    controller.animateTo(0f, spatialSpec)
+                                                }
+                                                break
+                                            }
+                                            if (!dragging &&
+                                                abs(dragX) > viewConfiguration.touchSlop
+                                            ) {
+                                                dragging = true
+                                                controller.cancel()
+                                            }
+                                            if (dragging) {
+                                                val next = (startProgress +
+                                                    sign * dragX / drawerWidthPx)
+                                                    .coerceIn(0f, 1f)
+                                                controller.snapTo(next)
+                                            }
+                                        }
+                                    } finally {
+                                        gestureActive = false
+                                    }
+                                }
+                            },
+                    )
+                }
+            }
+        }
+    }
+}
+
+/**
+ * Shared drawer destination list: headline, five destinations with the divider before Settings,
+ * and stock [NavigationDrawerItem] styling. Used by both the stock and Next branches.
+ */
+@Composable
+private fun DrawerDestinationsContent(
+    selectedIndex: Int,
+    onSelect: (Int) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Column(
+        modifier = modifier
+            .verticalScroll(rememberScrollState())
+            .padding(vertical = 12.dp),
+    ) {
+        Text(
+            text = "Sidebar",
+            style = MaterialTheme.typography.titleSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(
+                start = 28.dp,
+                top = 16.dp,
+                end = 16.dp,
+                bottom = 8.dp,
+            ),
+        )
+        destinations.forEachIndexed { index, destination ->
+            if (index == DIVIDER_BEFORE_INDEX) {
+                HorizontalDivider(
+                    modifier = Modifier.padding(
+                        start = 28.dp,
+                        top = 8.dp,
+                        end = 28.dp,
+                        bottom = 8.dp,
+                    ),
+                )
+            }
+            DrawerDestinationItem(
+                destination = destination,
+                selected = index == selectedIndex,
+                onClick = { onSelect(index) },
             )
+        }
+    }
+}
+
+@Composable
+private fun SidebarModeSwitch(
+    isNext: Boolean,
+    onModeSelected: (Boolean) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    SingleChoiceSegmentedButtonRow(modifier = modifier) {
+        SegmentedButton(
+            selected = !isNext,
+            onClick = { onModeSelected(false) },
+            shape = SegmentedButtonDefaults.itemShape(index = 0, count = 2),
+            label = { Text("M3") },
+        )
+        SegmentedButton(
+            selected = isNext,
+            onClick = { onModeSelected(true) },
+            shape = SegmentedButtonDefaults.itemShape(index = 1, count = 2),
+            label = { Text("Next") },
+        )
+    }
+}
+
+/**
+ * Small controller around the drawer progress so drag and settle coroutines always share one
+ * owner and a new drag can interrupt an in-flight animation.
+ */
+private class RevealController(
+    private val scope: CoroutineScope,
+    val progress: Animatable<Float, AnimationVector1D>,
+) {
+    private var job: Job? = null
+
+    fun cancel() {
+        job?.cancel()
+        job = null
+    }
+
+    fun animateTo(target: Float, spec: AnimationSpec<Float>) {
+        cancel()
+        job = scope.launch {
+            progress.animateTo(target, spec)
+        }
+    }
+
+    fun snapTo(value: Float) {
+        cancel()
+        job = scope.launch {
+            progress.snapTo(value)
         }
     }
 }
@@ -220,7 +618,12 @@ private fun SidebarExplanation(
     Column(
         modifier = modifier
             .verticalScroll(rememberScrollState())
-            .padding(horizontal = 24.dp, vertical = 20.dp),
+            .padding(
+                start = 24.dp,
+                top = 20.dp,
+                end = 24.dp,
+                bottom = EXPLANATION_BOTTOM_PADDING,
+            ),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         Text(
@@ -325,6 +728,81 @@ private fun SidebarExplanation(
                     .padding(16.dp),
             )
         }
+    }
+}
+
+@Composable
+private fun SidebarNextExplanation(
+    modifier: Modifier = Modifier,
+) {
+    Column(
+        modifier = modifier
+            .verticalScroll(rememberScrollState())
+            .padding(
+                start = 24.dp,
+                top = 20.dp,
+                end = 24.dp,
+                bottom = EXPLANATION_BOTTOM_PADDING,
+            ),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Text(
+            text = "Material Next sidebar — reveal (draft)",
+            style = MaterialTheme.typography.headlineSmall,
+        )
+        Text(
+            text = "In Material Next the sidebar is revealed, not slid in. The sidebar is a " +
+                "stationary underlay at the leading edge and the page glides aside to expose " +
+                "it. The page stays at full brightness and the sidebar's content remains stock " +
+                "Material 3.",
+            style = MaterialTheme.typography.bodyLarge,
+        )
+
+        Text(
+            text = "What changes",
+            style = MaterialTheme.typography.titleMedium,
+        )
+        BulletText(
+            "Sidebar: stationary underlay at the leading edge, full height, " +
+                "surfaceContainerLow, square corners, width min(360dp, 82% of window width). " +
+                "It never translates, scales, or fades.",
+        )
+        BulletText(
+            "Page: drawn above the sidebar and translated by progress × drawer width. Pure " +
+                "translation — no scale or opacity change.",
+        )
+        BulletText(
+            "Scrim: none. The page stays at full brightness.",
+        )
+        BulletText(
+            "Peel cue: page leading corners morph 0dp → 16dp linearly with progress, and the " +
+                "leading shadow is Level 1 (1dp) × progress.",
+        )
+        BulletText(
+            "Pointer: drags follow the pointer 1:1, starting within 24dp of the leading edge " +
+                "when closed. Release settles with the default M3 Expressive spatial spring and " +
+                "flings by velocity; otherwise progress over 50% opens, else closes.",
+        )
+        BulletText(
+            "Interaction: the page is inert while the sidebar is open. Tap the visible page " +
+                "strip, drag toward the leading edge, select a destination, or press back to " +
+                "close.",
+        )
+
+        Text(
+            text = "What stays stock Material 3",
+            style = MaterialTheme.typography.titleMedium,
+        )
+        BulletText(
+            "Items, colors, typography, active indicator, divider, badges, headline, ripples, " +
+                "and selection semantics keep stock navigation drawer values.",
+        )
+
+        Text(
+            text = "Draft change 0001 — not yet part of the Material Next standard.",
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
     }
 }
 
