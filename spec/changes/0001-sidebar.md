@@ -1,4 +1,4 @@
-# 0001 — Sidebar: reveal drawer
+# 0001 — Sidebar: floating push
 
 - **Status:** draft
 - **Component:** Sidebar (modal navigation drawer)
@@ -11,15 +11,17 @@ The stock Material 3 modal navigation drawer slides in over the page and dims th
 
 ## Proposal
 
-Material Next keeps the stock drawer's content, colors, typography, item shapes, and item behavior. It changes only how the drawer enters and layers: the sidebar is **revealed**, not slid in.
+Material Next keeps the stock drawer's content, colors, typography, item shapes, and item behavior. It changes only how the drawer enters and layers: the sidebar **slides in** on the base plane while the page **lifts into a floating card**, creating a sense of depth.
 
 ### Layering and motion
 
-- **Sidebar = stationary underlay.** Full height, pinned to the leading edge, `surfaceContainerLow`, square corners. It never translates, scales, fades, or animates its own content on open/close.
-- **Page = moving layer.** Drawn above the sidebar. Horizontal offset = `progress × drawer width`. Pure translation — no scale, no opacity change.
+- **Sidebar = sliding base layer.** Full height, pinned to the leading edge, `surfaceContainerLow`, square corners, content inset to system bars. Horizontal translation = `−W × (1 − progress)`: it slides in from off-screen to rest at the leading edge. It sits behind the page.
+- **Page = floating card.** Drawn above the sidebar on an opaque `surface`, clipped to its rounded shape. As progress goes `0 → 1`: scale about center `1 → 0.94`; all four corners `0dp → 16dp` (`shape.large`); shadow elevation Level 1 (`1dp`) × progress; translation = `progress × (W − (1 − 0.94) × windowWidth / 2)`. The translation compensates for the scale-induced leading margin, so the card's leading edge stays flush with the sidebar's trailing edge at every progress.
+- **Depth.** The sidebar slides in on the base plane while the page lifts toward the viewer, shrinks, rounds its corners, and casts a soft shadow above it. Opening reads as moving into depth rather than an overlay covering the page.
 - **No scrim.** The page stays at full brightness.
-- **Peel cue.** The page's leading corners morph `0dp → 16dp` (`shape.large`), linear with progress. Leading-edge shadow = elevation Level 1 (`1dp`) × progress.
-- **Rest state.** At `progress = 1`, the sidebar occupies the leading 82% of the window (capped at 360dp); the trailing strip of the page stays visible.
+- **All transforms are linear in progress.** No opacity fade; visuals use progress clamped to `0..1`.
+- **Rest state.** At `progress = 1`, the sidebar occupies the leading 82% of the window (capped at 360dp). The page is a 94% card with 16dp corners whose leading edge sits at the sidebar's trailing edge; its trailing part is off-screen, and its visible top, bottom, and leading edges show it floating above the base plane.
+- **RTL mirroring.** Leading edge and all translation signs mirror for right-to-left layouts.
 - **Spring.** Settle uses the Material 3 Expressive default spatial spring (`MotionScheme.defaultSpatialSpec`). Drag is 1:1 with the pointer.
 
 ### Dimensions and tokens
@@ -28,8 +30,11 @@ Material Next keeps the stock drawer's content, colors, typography, item shapes,
 |---|---|
 | Sidebar width | `min(360dp, 82% of window width)` |
 | Sidebar container | `surfaceContainerLow`, full height, 0dp corners |
-| Page leading corners | `0dp → 16dp` (`shape.large`), linear with progress |
-| Page leading shadow | elevation Level 1 (1dp) × progress |
+| Sidebar translation | `−W × (1 − progress)` (RTL mirrored) |
+| Page scale | `1 → 0.94` about center, linear with progress |
+| Page corners | all four corners `0dp → 16dp` (`shape.large`), linear with progress |
+| Page shadow | elevation Level 1 (1dp) × progress |
+| Page translation | `progress × (W − (1 − 0.94) × windowWidth / 2)` (RTL mirrored) |
 | Scrim | none |
 
 All other tokens stay stock Material 3: drawer items 56dp, active indicator 56×336dp pill radius 28dp in `secondaryContainer`, selected icon/label `onSecondaryContainer`, unselected `onSurfaceVariant`, divider 1dp `outlineVariant` inset 28dp, headline `titleSmall` `onSurfaceVariant`, icons filled when selected and outlined when unselected.
@@ -38,19 +43,21 @@ All other tokens stay stock Material 3: drawer items 56dp, active indicator 56×
 
 **Open**
 - Menu icon in the top app bar.
-- Edge swipe: horizontal drag starting within 24dp of the leading edge while the drawer is closed.
+- Leading-edge drag: horizontal drag starting within 24dp of the leading edge while the sidebar is closed; that strip is excluded from the platform system gesture so the system back gesture does not take it.
+- Page swipe: horizontal rightward swipe starting anywhere on the page content while closed, as long as no child scrollable or other child consumes the drag. Vertical drags cancel; leftward drags while closed do nothing.
 
 **Close**
-- Horizontal drag / swipe toward the leading edge.
-- Tap the visible page strip (the page is inert while the drawer is open: any tap on the page closes it).
+- Horizontal drag / swipe toward the leading edge (including on the inert page strip).
+- Tap the visible page strip (the page is inert while the sidebar is open: any tap on the page closes it).
 - Select a destination (closes after selection, same as stock).
-- System back (closes with the same animation).
+- System back (closes with the same animation if open; otherwise exits the playground).
 
 **Gestures**
 - Progress follows the pointer 1:1.
 - On release, fling velocity settles open/closed; otherwise progress > 50% opens, else closes.
 - In-flight animations are interruptible and reversible by a new drag.
-- System bars and status bar stay fixed; the page is not interactive while the drawer is open.
+- Child scrollables keep precedence over the page-swipe opener; the page stays fully interactive while closed.
+- System bars and status bar stay fixed; the page is not interactive while the sidebar is open.
 
 ### What stays stock Material 3
 
@@ -58,9 +65,11 @@ Content anatomy, colors, typography, shapes of items, ripples, selection indicat
 
 ### Prototype notes
 
-- The playground Next mode implements the rules above as a custom reveal container around the stock drawer content and stock `NavigationDrawerItem`s.
+- The playground Next mode implements the rules above as a custom floating-push container around the stock drawer content and stock `NavigationDrawerItem`s.
+- Visual progress is clamped to `0..1` for every visual value (sidebar translation, page scale, translation, corner radius, shadow) so spring overshoot never produces a negative corner radius; the spring animation itself may still overshoot internally.
+- The leading 24dp edge strip uses `Modifier.systemGestureExclusion()`; the closed-state swipe handler is attached to the demo container as a parent pointer handler (not an overlay), so page controls and scrollables keep working while closed and the drawer stays interactive while open.
 - Predictive back preview is not wired in the prototype yet; system back closes the drawer with the spring (same progress model, so it can be added without new tokens).
-- The drawer's own corner radius is 0dp in the prototype (underlay); the page carries the rounded corners.
+- The drawer's own corner radius is 0dp in the prototype; the page card carries the rounded corners.
 
 ## Accessibility
 
@@ -70,6 +79,6 @@ Content anatomy, colors, typography, shapes of items, ripples, selection indicat
 ## Open questions
 
 - Default vs fast spatial spring token.
-- Whether the leading-edge shadow should remain at rest open or fade to 0.
+- Whether the page shadow should stay at Level 1 at rest open or ease down.
 - Predictive-back preview integration.
 - Reduced-motion behavior.

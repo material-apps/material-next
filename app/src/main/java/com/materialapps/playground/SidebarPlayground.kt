@@ -28,6 +28,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.systemGestureExclusion
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
@@ -113,9 +114,15 @@ private val FLING_VELOCITY_THRESHOLD = 400.dp
 /** Extra bottom room on explanation pages so content scrolls clear of the mode switch. */
 private val EXPLANATION_BOTTOM_PADDING = 88.dp
 
+/** Rest scale of the page when the Next sidebar is open. */
+private const val PAGE_CARD_SCALE = 0.94f
+
+/** Rest corner radius of the floating page card when the Next sidebar is open. */
+private val PAGE_CARD_CORNER = 16.dp
+
 /**
  * Sidebar playground: a stock Material 3 modal navigation drawer over fake destination content,
- * with a bottom mode switch to compare it against the Material Next reveal sidebar.
+ * with a bottom mode switch to compare it against the Material Next floating push sidebar.
  * The stock branch uses Compose Material3 defaults; the Next branch is a draft prototype.
  */
 @Composable
@@ -234,7 +241,7 @@ private fun SidebarNextDemo(
 ) {
     val progress = remember { Animatable(0f) }
     val scope = rememberCoroutineScope()
-    val controller = remember(scope, progress) { RevealController(scope, progress) }
+    val controller = remember(scope, progress) { SidebarController(scope, progress) }
     val spatialSpec = MaterialTheme.motionScheme.defaultSpatialSpec<Float>()
     val ltr = LocalLayoutDirection.current == LayoutDirection.Ltr
     val density = LocalDensity.current
@@ -272,23 +279,19 @@ private fun SidebarNextDemo(
         Box(
             modifier = Modifier
                 .fillMaxSize()
+                .background(MaterialTheme.colorScheme.surfaceContainerLow)
                 .pointerInput(drawerWidthPx, rootWidthPx, ltr) {
-                    val edgePx = EDGE_SWIPE_WIDTH.toPx()
+                    val sign = if (ltr) 1f else -1f
                     awaitEachGesture {
                         val down = awaitFirstDown(requireUnconsumed = false)
-                        val atLeadingEdge = if (ltr) {
-                            down.position.x <= edgePx
-                        } else {
-                            down.position.x >= rootWidthPx - edgePx
-                        }
-                        if (progress.value > 0f || !atLeadingEdge) {
+                        if (progress.value > 0f) {
                             return@awaitEachGesture
                         }
-
                         val pointerId = down.id
                         val tracker = VelocityTracker()
                         tracker.addPosition(down.uptimeMillis, down.position)
                         val downX = down.position.x
+                        val downY = down.position.y
                         val startProgress = progress.value
                         var dragging = false
 
@@ -300,37 +303,63 @@ private fun SidebarNextDemo(
                             if (!change.pressed) {
                                 if (dragging) {
                                     change.consume()
-                                    settle(tracker.calculateVelocity().x * directionSign)
+                                    settle(tracker.calculateVelocity().x * sign)
                                 }
                                 return@awaitEachGesture
                             }
                             if (!dragging) {
                                 if (change.isConsumed) return@awaitEachGesture
                                 val dx = change.position.x - downX
-                                if (abs(dx) > viewConfiguration.touchSlop) {
+                                val dy = change.position.y - downY
+                                if (abs(dx) > viewConfiguration.touchSlop ||
+                                    abs(dy) > viewConfiguration.touchSlop
+                                ) {
+                                    // A horizontal rightward drag opens the sidebar; vertical
+                                    // drags cancel, and leftward drags while closed do nothing.
+                                    // A child scrollable that consumed the drag wins.
+                                    val horizontalTowardOpen =
+                                        abs(dx) > abs(dy) && dx * sign > 0f
+                                    if (!horizontalTowardOpen) {
+                                        return@awaitEachGesture
+                                    }
                                     dragging = true
                                     change.consume()
                                     val next = (startProgress +
-                                        directionSign * dx / drawerWidthPx).coerceIn(0f, 1f)
+                                        sign * dx / drawerWidthPx).coerceIn(0f, 1f)
                                     controller.snapTo(next)
                                 }
                             } else {
                                 change.consume()
                                 val dx = change.position.x - downX
                                 val next = (startProgress +
-                                    directionSign * dx / drawerWidthPx).coerceIn(0f, 1f)
+                                    sign * dx / drawerWidthPx).coerceIn(0f, 1f)
                                 controller.snapTo(next)
                             }
                         }
                     }
                 },
         ) {
-            // Stationary underlay: the sidebar never moves or animates itself.
+            // Leading-edge system gesture exclusion zone: lets edge drags reach the app instead
+            // of being stolen by the platform back gesture. No pointer input here; the root
+            // container's handler above detects leading-edge drags.
+            Box(
+                modifier = Modifier
+                    .align(if (ltr) Alignment.TopStart else Alignment.TopEnd)
+                    .fillMaxHeight()
+                    .width(EDGE_SWIPE_WIDTH)
+                    .systemGestureExclusion(),
+            )
+
+            // Sidebar layer slides in on the base plane, behind the floating page card.
             Box(
                 modifier = Modifier
                     .align(if (ltr) Alignment.TopStart else Alignment.TopEnd)
                     .fillMaxHeight()
                     .width(drawerWidth)
+                    .graphicsLayer {
+                        val p = progress.value.coerceIn(0f, 1f)
+                        translationX = -drawerWidthPx * (1f - p) * directionSign
+                    }
                     .background(MaterialTheme.colorScheme.surfaceContainerLow),
             ) {
                 DrawerDestinationsContent(
@@ -345,20 +374,24 @@ private fun SidebarNextDemo(
                 )
             }
 
-            // Moving page layer drawn above the underlay: pure translation driven by progress.
+            // Floating page card above the sidebar: pure linear transforms driven by
+            // progress. All visual values use a clamped progress so spring overshoot can
+            // never produce a negative corner radius or off-screen overshoot.
             Box(
                 modifier = Modifier
                     .fillMaxSize()
                     .graphicsLayer {
-                        translationX = progress.value * drawerWidthPx * directionSign
-                        val corner = 16.dp * progress.value
-                        shape = if (ltr) {
-                            RoundedCornerShape(topStart = corner, bottomStart = corner)
-                        } else {
-                            RoundedCornerShape(topEnd = corner, bottomEnd = corner)
-                        }
+                        val p = progress.value.coerceIn(0f, 1f)
+                        val scale = 1f - (1f - PAGE_CARD_SCALE) * p
+                        scaleX = scale
+                        scaleY = scale
+                        translationX = p * (
+                            drawerWidthPx -
+                                (1f - PAGE_CARD_SCALE) * rootWidthPx / 2f
+                            ) * directionSign
+                        shape = RoundedCornerShape(PAGE_CARD_CORNER * p)
                         clip = true
-                        shadowElevation = 1.dp.toPx() * progress.value
+                        shadowElevation = 1.dp.toPx() * p
                     }
                     .background(MaterialTheme.colorScheme.surface),
             ) {
@@ -409,7 +442,8 @@ private fun SidebarNextDemo(
                         .padding(bottom = 16.dp),
                 )
                 if (overlayVisible) {
-                    // Inert page overlay: the page is not interactive while the sidebar is open.
+                    // Inert page overlay: the page is not interactive while the sidebar is
+                    // open. It sits on the moving card, so drags accumulate deltas.
                     Box(
                         modifier = Modifier
                             .fillMaxSize()
@@ -432,7 +466,7 @@ private fun SidebarNextDemo(
                                                 it.id == pointerId
                                             } ?: break
                                             // Accumulate deltas instead of absolute positions:
-                                            // the overlay moves with the translated page, so
+                                            // the overlay moves with the transformed page, so
                                             // absolute coordinates are re-mapped each frame.
                                             val deltaX =
                                                 (change.position - change.previousPosition).x
@@ -549,7 +583,7 @@ private fun SidebarModeSwitch(
  * Small controller around the drawer progress so drag and settle coroutines always share one
  * owner and a new drag can interrupt an in-flight animation.
  */
-private class RevealController(
+private class SidebarController(
     private val scope: CoroutineScope,
     val progress: Animatable<Float, AnimationVector1D>,
 ) {
@@ -748,14 +782,14 @@ private fun SidebarNextExplanation(
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
         Text(
-            text = "Material Next sidebar — reveal (draft)",
+            text = "Material Next sidebar — floating push (draft)",
             style = MaterialTheme.typography.headlineSmall,
         )
         Text(
-            text = "In Material Next the sidebar is revealed, not slid in. The sidebar is a " +
-                "stationary underlay at the leading edge and the page glides aside to expose " +
-                "it. The page stays at full brightness and the sidebar's content remains stock " +
-                "Material 3.",
+            text = "In Material Next the sidebar slides in on the base plane while the page " +
+                "lifts toward the viewer and shrinks into a rounded floating card with a soft " +
+                "shadow above it. Opening reads as moving into depth rather than an overlay " +
+                "covering the page. The sidebar's content remains stock Material 3.",
             style = MaterialTheme.typography.bodyLarge,
         )
 
@@ -764,25 +798,28 @@ private fun SidebarNextExplanation(
             style = MaterialTheme.typography.titleMedium,
         )
         BulletText(
-            "Sidebar: stationary underlay at the leading edge, full height, " +
-                "surfaceContainerLow, square corners, width min(360dp, 82% of window width). " +
-                "It never translates, scales, or fades.",
+            "Sidebar: full-height surfaceContainerLow layer with square corners, width " +
+                "min(360dp, 82% of window width). It slides in from the leading edge, " +
+                "translated by −width × (1 − progress).",
         )
         BulletText(
-            "Page: drawn above the sidebar and translated by progress × drawer width. Pure " +
-                "translation — no scale or opacity change.",
+            "Page: opaque surface card drawn above the sidebar. From progress 0 → 1 it " +
+                "scales from 100% to 94% about center and translates so its leading edge " +
+                "stays flush with the sidebar's trailing edge.",
+        )
+        BulletText(
+            "Depth: the page's four corners morph 0dp → 16dp linearly with progress, and its " +
+                "shadow elevation is Level 1 (1dp) × progress, so the card appears to lift off " +
+                "the base plane.",
         )
         BulletText(
             "Scrim: none. The page stays at full brightness.",
         )
         BulletText(
-            "Peel cue: page leading corners morph 0dp → 16dp linearly with progress, and the " +
-                "leading shadow is Level 1 (1dp) × progress.",
-        )
-        BulletText(
-            "Pointer: drags follow the pointer 1:1, starting within 24dp of the leading edge " +
-                "when closed. Release settles with the default M3 Expressive spatial spring and " +
-                "flings by velocity; otherwise progress over 50% opens, else closes.",
+            "Pointer: drags follow the pointer 1:1. Open from the menu icon, a drag from the " +
+                "leading 24dp edge (excluded from the system back gesture), or an unconsumed " +
+                "horizontal rightward swipe on the page content; scrollables keep precedence. " +
+                "Release flings by velocity; otherwise progress over 50% opens, else closes.",
         )
         BulletText(
             "Interaction: the page is inert while the sidebar is open. Tap the visible page " +
