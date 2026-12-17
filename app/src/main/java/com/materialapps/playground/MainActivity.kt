@@ -12,6 +12,7 @@ import androidx.compose.runtime.setValue
 
 private const val SCREEN_CATALOG = "catalog"
 private const val SCREEN_SIDEBAR = "sidebar"
+private const val SCREEN_TYPOGRAPHY = "typography"
 
 class MainActivity : ComponentActivity() {
 
@@ -28,7 +29,7 @@ class MainActivity : ComponentActivity() {
 }
 
 /**
- * Two-screen playground navigation without a navigation library: the catalog lists built
+ * Multi-screen playground navigation without a navigation library: the catalog lists built
  * components, and each playground returns to the catalog through its exit action or back.
  */
 @Composable
@@ -40,8 +41,13 @@ private fun PlaygroundApp() {
             onExit = { screen = SCREEN_CATALOG },
         )
 
+        SCREEN_TYPOGRAPHY -> TypographyPlayground(
+            onExit = { screen = SCREEN_CATALOG },
+        )
+
         else -> CatalogScreen(
             onOpenSidebar = { screen = SCREEN_SIDEBAR },
+            onOpenTypography = { screen = SCREEN_TYPOGRAPHY },
         )
     }
 }

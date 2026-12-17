@@ -30,6 +30,7 @@ import androidx.compose.ui.unit.dp
 @Composable
 fun CatalogScreen(
     onOpenSidebar: () -> Unit,
+    onOpenTypography: () -> Unit,
 ) {
     Scaffold(
         topBar = {
@@ -52,6 +53,13 @@ fun CatalogScreen(
                     title = "Sidebar",
                     subtitle = "Modal navigation drawer",
                     onClick = onOpenSidebar,
+                )
+            }
+            item(key = "typography") {
+                ComponentCard(
+                    title = "Typography",
+                    subtitle = "Roboto · M3 type scale",
+                    onClick = onOpenTypography,
                 )
             }
         }
