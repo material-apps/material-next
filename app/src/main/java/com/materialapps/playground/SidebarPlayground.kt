@@ -6,9 +6,8 @@
 package com.materialapps.playground
 
 import androidx.activity.compose.BackHandler
-import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.AnimationSpec
-import androidx.compose.animation.core.AnimationVector1D
+import androidx.compose.animation.core.animate
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
@@ -17,11 +16,11 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.width
@@ -62,8 +61,10 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.rememberDrawerState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.State
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -71,9 +72,16 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.util.VelocityTracker
 import androidx.compose.ui.platform.LocalDensity
@@ -111,18 +119,18 @@ private val EDGE_SWIPE_WIDTH = 24.dp
 /** Fling speed above which a released drag settles in the fling direction. */
 private val FLING_VELOCITY_THRESHOLD = 400.dp
 
-/** Extra bottom room on explanation pages so content scrolls clear of the mode switch. */
-private val EXPLANATION_BOTTOM_PADDING = 88.dp
-
 /** Rest scale of the page when the Next sidebar is open. */
 private const val PAGE_CARD_SCALE = 0.94f
 
 /** Rest corner radius of the floating page card when the Next sidebar is open. */
 private val PAGE_CARD_CORNER = 16.dp
 
+/** Width of the leading-edge shadow band cast onto the Next sidebar. */
+private val SHADOW_BAND_WIDTH = 20.dp
+
 /**
  * Sidebar playground: a stock Material 3 modal navigation drawer over fake destination content,
- * with a bottom mode switch to compare it against the Material Next floating push sidebar.
+ * with a top app bar mode switch to compare it against the Material Next floating push sidebar.
  * The stock branch uses Compose Material3 defaults; the Next branch is a draft prototype.
  */
 @Composable
@@ -204,6 +212,11 @@ private fun SidebarStockDemo(
                             }
                         },
                         actions = {
+                            SidebarModeSwitch(
+                                isNext = false,
+                                onModeSelected = onModeSelected,
+                                modifier = Modifier.padding(end = 4.dp),
+                            )
                             IconButton(onClick = onExit) {
                                 Icon(
                                     imageVector = Icons.Filled.Close,
@@ -220,14 +233,6 @@ private fun SidebarStockDemo(
                         .padding(padding),
                 )
             }
-            SidebarModeSwitch(
-                isNext = false,
-                onModeSelected = onModeSelected,
-                modifier = Modifier
-                    .align(Alignment.BottomCenter)
-                    .navigationBarsPadding()
-                    .padding(bottom = 16.dp),
-            )
         }
     }
 }
@@ -239,13 +244,18 @@ private fun SidebarNextDemo(
     onExit: () -> Unit,
     onModeSelected: (Boolean) -> Unit,
 ) {
-    val progress = remember { Animatable(0f) }
     val scope = rememberCoroutineScope()
-    val controller = remember(scope, progress) { SidebarController(scope, progress) }
+    val controller = remember(scope) { SidebarController(scope) }
+    val progress = controller.progress
     val spatialSpec = MaterialTheme.motionScheme.defaultSpatialSpec<Float>()
     val ltr = LocalLayoutDirection.current == LayoutDirection.Ltr
     val density = LocalDensity.current
     val flingThresholdPx = with(density) { FLING_VELOCITY_THRESHOLD.toPx() }
+    val shadowPeakAlpha = if (MaterialTheme.colorScheme.surface.luminance() < 0.5f) {
+        0.48f
+    } else {
+        0.18f
+    }
 
     var gestureActive by remember { mutableStateOf(false) }
     val overlayVisible by remember {
@@ -283,8 +293,13 @@ private fun SidebarNextDemo(
                 .pointerInput(drawerWidthPx, rootWidthPx, ltr) {
                     val sign = if (ltr) 1f else -1f
                     awaitEachGesture {
-                        val down = awaitFirstDown(requireUnconsumed = false)
-                        if (progress.value > 0f) {
+                        val down = awaitFirstDown(
+                            requireUnconsumed = false,
+                            pass = PointerEventPass.Initial,
+                        )
+                        // While fully open the page overlay owns gestures. A drag started
+                        // during a closing animation can still interrupt and reopen.
+                        if (progress.value >= 1f) {
                             return@awaitEachGesture
                         }
                         val pointerId = down.id
@@ -292,11 +307,12 @@ private fun SidebarNextDemo(
                         tracker.addPosition(down.uptimeMillis, down.position)
                         val downX = down.position.x
                         val downY = down.position.y
-                        val startProgress = progress.value
+                        var dragStartX = 0f
+                        var dragStartProgress = 0f
                         var dragging = false
 
                         while (true) {
-                            val event = awaitPointerEvent()
+                            val event = awaitPointerEvent(PointerEventPass.Initial)
                             val change = event.changes.firstOrNull { it.id == pointerId }
                                 ?: return@awaitEachGesture
                             tracker.addPosition(change.uptimeMillis, change.position)
@@ -308,31 +324,34 @@ private fun SidebarNextDemo(
                                 return@awaitEachGesture
                             }
                             if (!dragging) {
-                                if (change.isConsumed) return@awaitEachGesture
                                 val dx = change.position.x - downX
                                 val dy = change.position.y - downY
                                 if (abs(dx) > viewConfiguration.touchSlop ||
                                     abs(dy) > viewConfiguration.touchSlop
                                 ) {
-                                    // A horizontal rightward drag opens the sidebar; vertical
-                                    // drags cancel, and leftward drags while closed do nothing.
-                                    // A child scrollable that consumed the drag wins.
+                                    // Intercept only rightward horizontal drags once intent
+                                    // is clear. Taps, vertical drags, and leftward drags pass
+                                    // through untouched.
                                     val horizontalTowardOpen =
                                         abs(dx) > abs(dy) && dx * sign > 0f
                                     if (!horizontalTowardOpen) {
                                         return@awaitEachGesture
                                     }
                                     dragging = true
+                                    controller.cancel()
+                                    dragStartProgress = progress.value
+                                    dragStartX = downX + sign * viewConfiguration.touchSlop
                                     change.consume()
-                                    val next = (startProgress +
-                                        sign * dx / drawerWidthPx).coerceIn(0f, 1f)
+                                    val next = (dragStartProgress +
+                                        sign * (change.position.x - dragStartX) /
+                                        drawerWidthPx).coerceIn(0f, 1f)
                                     controller.snapTo(next)
                                 }
                             } else {
                                 change.consume()
-                                val dx = change.position.x - downX
-                                val next = (startProgress +
-                                    sign * dx / drawerWidthPx).coerceIn(0f, 1f)
+                                val next = (dragStartProgress +
+                                    sign * (change.position.x - dragStartX) /
+                                    drawerWidthPx).coerceIn(0f, 1f)
                                 controller.snapTo(next)
                             }
                         }
@@ -374,6 +393,52 @@ private fun SidebarNextDemo(
                 )
             }
 
+            // Leading-edge shadow cast by the floating page card onto the sidebar between
+            // the drawer and page layers. There is no ambient or all-around shadow: the
+            // band sits immediately outside the card's leading edge and fades with progress.
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .drawBehind {
+                        val p = progress.value.coerceIn(0f, 1f)
+                        if (p <= 0f) return@drawBehind
+                        val scale = 1f - (1f - PAGE_CARD_SCALE) * p
+                        val cardHeight = size.height * scale
+                        val cardTop = (size.height - cardHeight) / 2f
+                        val cornerRadius = PAGE_CARD_CORNER.toPx() * p
+                        val bandWidth = SHADOW_BAND_WIDTH.toPx()
+                        val edgeColor = Color.Black.copy(alpha = shadowPeakAlpha * p)
+                        val clearColor = Color.Black.copy(alpha = 0f)
+                        if (directionSign > 0f) {
+                            val leadingEdgeX = p * drawerWidthPx
+                            val bandLeft = leadingEdgeX - bandWidth
+                            drawRoundRect(
+                                brush = Brush.horizontalGradient(
+                                    colors = listOf(clearColor, edgeColor),
+                                    startX = bandLeft,
+                                    endX = leadingEdgeX,
+                                ),
+                                topLeft = Offset(bandLeft, cardTop),
+                                size = Size(bandWidth, cardHeight),
+                                cornerRadius = CornerRadius(cornerRadius, cornerRadius),
+                            )
+                        } else {
+                            val leadingEdgeX = size.width - p * drawerWidthPx
+                            val bandRight = leadingEdgeX + bandWidth
+                            drawRoundRect(
+                                brush = Brush.horizontalGradient(
+                                    colors = listOf(edgeColor, clearColor),
+                                    startX = leadingEdgeX,
+                                    endX = bandRight,
+                                ),
+                                topLeft = Offset(leadingEdgeX, cardTop),
+                                size = Size(bandWidth, cardHeight),
+                                cornerRadius = CornerRadius(cornerRadius, cornerRadius),
+                            )
+                        }
+                    },
+            )
+
             // Floating page card above the sidebar: pure linear transforms driven by
             // progress. All visual values use a clamped progress so spring overshoot can
             // never produce a negative corner radius or off-screen overshoot.
@@ -391,7 +456,6 @@ private fun SidebarNextDemo(
                             ) * directionSign
                         shape = RoundedCornerShape(PAGE_CARD_CORNER * p)
                         clip = true
-                        shadowElevation = 1.dp.toPx() * p
                     }
                     .background(MaterialTheme.colorScheme.surface),
             ) {
@@ -417,6 +481,11 @@ private fun SidebarNextDemo(
                                 }
                             },
                             actions = {
+                                SidebarModeSwitch(
+                                    isNext = true,
+                                    onModeSelected = onModeSelected,
+                                    modifier = Modifier.padding(end = 4.dp),
+                                )
                                 IconButton(onClick = onExit) {
                                     Icon(
                                         imageVector = Icons.Filled.Close,
@@ -433,14 +502,6 @@ private fun SidebarNextDemo(
                             .padding(padding),
                     )
                 }
-                SidebarModeSwitch(
-                    isNext = true,
-                    onModeSelected = onModeSelected,
-                    modifier = Modifier
-                        .align(Alignment.BottomCenter)
-                        .navigationBarsPadding()
-                        .padding(bottom = 16.dp),
-                )
                 if (overlayVisible) {
                     // Inert page overlay: the page is not interactive while the sidebar is
                     // open. It sits on the moving card, so drags accumulate deltas.
@@ -465,6 +526,10 @@ private fun SidebarNextDemo(
                                             val change = event.changes.firstOrNull {
                                                 it.id == pointerId
                                             } ?: break
+                                            // A rightward drag on the root handler (e.g. a
+                                            // reopen during the closing animation) wins; let
+                                            // it own this gesture.
+                                            if (change.isConsumed) break
                                             // Accumulate deltas instead of absolute positions:
                                             // the overlay moves with the transformed page, so
                                             // absolute coordinates are re-mapped each frame.
@@ -563,30 +628,51 @@ private fun SidebarModeSwitch(
     onModeSelected: (Boolean) -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val compactPadding = PaddingValues(horizontal = 10.dp, vertical = 0.dp)
     SingleChoiceSegmentedButtonRow(modifier = modifier) {
         SegmentedButton(
             selected = !isNext,
             onClick = { onModeSelected(false) },
             shape = SegmentedButtonDefaults.itemShape(index = 0, count = 2),
-            label = { Text("M3") },
+            contentPadding = compactPadding,
+            icon = {},
+            label = {
+                Text(
+                    text = "M3",
+                    style = MaterialTheme.typography.labelSmall,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            },
         )
         SegmentedButton(
             selected = isNext,
             onClick = { onModeSelected(true) },
             shape = SegmentedButtonDefaults.itemShape(index = 1, count = 2),
-            label = { Text("Next") },
+            contentPadding = compactPadding,
+            icon = {},
+            label = {
+                Text(
+                    text = "Next",
+                    style = MaterialTheme.typography.labelSmall,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            },
         )
     }
 }
 
 /**
  * Small controller around the drawer progress so drag and settle coroutines always share one
- * owner and a new drag can interrupt an in-flight animation.
+ * owner and a new drag can interrupt an in-flight animation. Dragging updates the snapshot
+ * state directly (no per-pointer-event coroutine); settle animations run in [scope].
  */
 private class SidebarController(
     private val scope: CoroutineScope,
-    val progress: Animatable<Float, AnimationVector1D>,
 ) {
+    private val progressState = mutableFloatStateOf(0f)
+    val progress: State<Float> get() = progressState
     private var job: Job? = null
 
     fun cancel() {
@@ -596,16 +682,21 @@ private class SidebarController(
 
     fun animateTo(target: Float, spec: AnimationSpec<Float>) {
         cancel()
+        val start = progressState.floatValue
         job = scope.launch {
-            progress.animateTo(target, spec)
+            animate(
+                initialValue = start,
+                targetValue = target,
+                animationSpec = spec,
+            ) { value, _ ->
+                progressState.floatValue = value
+            }
         }
     }
 
     fun snapTo(value: Float) {
         cancel()
-        job = scope.launch {
-            progress.snapTo(value)
-        }
+        progressState.floatValue = value
     }
 }
 
@@ -657,7 +748,7 @@ private fun SidebarExplanation(
                 start = 24.dp,
                 top = 20.dp,
                 end = 24.dp,
-                bottom = EXPLANATION_BOTTOM_PADDING,
+                bottom = 24.dp,
             ),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
@@ -777,7 +868,7 @@ private fun SidebarNextExplanation(
                 start = 24.dp,
                 top = 20.dp,
                 end = 24.dp,
-                bottom = EXPLANATION_BOTTOM_PADDING,
+                bottom = 24.dp,
             ),
         verticalArrangement = Arrangement.spacedBy(12.dp),
     ) {
@@ -787,9 +878,10 @@ private fun SidebarNextExplanation(
         )
         Text(
             text = "In Material Next the sidebar slides in on the base plane while the page " +
-                "lifts toward the viewer and shrinks into a rounded floating card with a soft " +
-                "shadow above it. Opening reads as moving into depth rather than an overlay " +
-                "covering the page. The sidebar's content remains stock Material 3.",
+                "lifts toward the viewer and shrinks into a rounded floating card casting a " +
+                "soft leading-edge shadow onto the sidebar. Opening reads as moving into " +
+                "depth rather than an overlay covering the page. The sidebar's content " +
+                "remains stock Material 3.",
             style = MaterialTheme.typography.bodyLarge,
         )
 
@@ -808,18 +900,21 @@ private fun SidebarNextExplanation(
                 "stays flush with the sidebar's trailing edge.",
         )
         BulletText(
-            "Depth: the page's four corners morph 0dp → 16dp linearly with progress, and its " +
-                "shadow elevation is Level 1 (1dp) × progress, so the card appears to lift off " +
-                "the base plane.",
+            "Depth: the page's four corners morph 0dp → 16dp linearly with progress, and a soft " +
+                "leading-edge shadow falls on the sidebar: a 20dp black gradient band, peak " +
+                "alpha 18% light / 48% dark, × progress. There is no ambient or all-around " +
+                "shadow, so the card appears to lift off the base plane.",
         )
         BulletText(
             "Scrim: none. The page stays at full brightness.",
         )
         BulletText(
             "Pointer: drags follow the pointer 1:1. Open from the menu icon, a drag from the " +
-                "leading 24dp edge (excluded from the system back gesture), or an unconsumed " +
-                "horizontal rightward swipe on the page content; scrollables keep precedence. " +
-                "Release flings by velocity; otherwise progress over 50% opens, else closes.",
+                "leading 24dp edge (excluded from the system back gesture), or a rightward " +
+                "horizontal swipe anywhere on the page content. The closed-state detector " +
+                "intercepts rightward drags in the Initial pointer pass after touch slop; " +
+                "taps, vertical drags, and leftward drags pass through untouched. Release " +
+                "flings by velocity; otherwise progress over 50% opens, else closes.",
         )
         BulletText(
             "Interaction: the page is inert while the sidebar is open. Tap the visible page " +

@@ -16,8 +16,8 @@ Material Next keeps the stock drawer's content, colors, typography, item shapes,
 ### Layering and motion
 
 - **Sidebar = sliding base layer.** Full height, pinned to the leading edge, `surfaceContainerLow`, square corners, content inset to system bars. Horizontal translation = `−W × (1 − progress)`: it slides in from off-screen to rest at the leading edge. It sits behind the page.
-- **Page = floating card.** Drawn above the sidebar on an opaque `surface`, clipped to its rounded shape. As progress goes `0 → 1`: scale about center `1 → 0.94`; all four corners `0dp → 16dp` (`shape.large`); shadow elevation Level 1 (`1dp`) × progress; translation = `progress × (W − (1 − 0.94) × windowWidth / 2)`. The translation compensates for the scale-induced leading margin, so the card's leading edge stays flush with the sidebar's trailing edge at every progress.
-- **Depth.** The sidebar slides in on the base plane while the page lifts toward the viewer, shrinks, rounds its corners, and casts a soft shadow above it. Opening reads as moving into depth rather than an overlay covering the page.
+- **Page = floating card.** Drawn above the sidebar on an opaque `surface`, clipped to its rounded shape. As progress goes `0 → 1`: scale about center `1 → 0.94`; all four corners `0dp → 16dp` (`shape.large`); leading-edge shadow only: 20dp gradient cast onto the sidebar, black, peak alpha 18% light / 48% dark, × progress, no ambient/all-around shadow; translation = `progress × (W − (1 − 0.94) × windowWidth / 2)`. The translation compensates for the scale-induced leading margin, so the card's leading edge stays flush with the sidebar's trailing edge at every progress.
+- **Depth.** The sidebar slides in on the base plane while the page lifts toward the viewer, shrinks, rounds its corners, and casts a soft leading-edge shadow onto the sidebar. Opening reads as moving into depth rather than an overlay covering the page.
 - **No scrim.** The page stays at full brightness.
 - **All transforms are linear in progress.** No opacity fade; visuals use progress clamped to `0..1`.
 - **Rest state.** At `progress = 1`, the sidebar occupies the leading 82% of the window (capped at 360dp). The page is a 94% card with 16dp corners whose leading edge sits at the sidebar's trailing edge; its trailing part is off-screen, and its visible top, bottom, and leading edges show it floating above the base plane.
@@ -33,7 +33,7 @@ Material Next keeps the stock drawer's content, colors, typography, item shapes,
 | Sidebar translation | `−W × (1 − progress)` (RTL mirrored) |
 | Page scale | `1 → 0.94` about center, linear with progress |
 | Page corners | all four corners `0dp → 16dp` (`shape.large`), linear with progress |
-| Page shadow | elevation Level 1 (1dp) × progress |
+| Page shadow | Leading-edge shadow only: 20dp gradient cast onto the sidebar, black, peak alpha 18% light / 48% dark, × progress; no ambient/all-around shadow |
 | Page translation | `progress × (W − (1 − 0.94) × windowWidth / 2)` (RTL mirrored) |
 | Scrim | none |
 
@@ -44,7 +44,7 @@ All other tokens stay stock Material 3: drawer items 56dp, active indicator 56×
 **Open**
 - Menu icon in the top app bar.
 - Leading-edge drag: horizontal drag starting within 24dp of the leading edge while the sidebar is closed; that strip is excluded from the platform system gesture so the system back gesture does not take it.
-- Page swipe: horizontal rightward swipe starting anywhere on the page content while closed, as long as no child scrollable or other child consumes the drag. Vertical drags cancel; leftward drags while closed do nothing.
+- Page swipe: rightward horizontal swipe starting anywhere on the page content while closed. The detector watches in the Initial pointer pass and consumes only after touch slop when horizontal movement toward the open direction dominates; taps, vertical drags, and leftward drags pass through untouched. Rightward drags on horizontally scrollable content open the sidebar instead of scrolling it. A rightward drag started during a closing animation interrupts and reopens; the detector only yields when the sidebar is fully open and the page overlay owns gestures.
 
 **Close**
 - Horizontal drag / swipe toward the leading edge (including on the inert page strip).
@@ -56,7 +56,7 @@ All other tokens stay stock Material 3: drawer items 56dp, active indicator 56×
 - Progress follows the pointer 1:1.
 - On release, fling velocity settles open/closed; otherwise progress > 50% opens, else closes.
 - In-flight animations are interruptible and reversible by a new drag.
-- Child scrollables keep precedence over the page-swipe opener; the page stays fully interactive while closed.
+- The page stays fully interactive while closed for taps, vertical scrolling, and leftward horizontal scrolling; the closed-state opener takes precedence over child horizontal scrollables for rightward horizontal drags.
 - System bars and status bar stay fixed; the page is not interactive while the sidebar is open.
 
 ### What stays stock Material 3
@@ -67,7 +67,9 @@ Content anatomy, colors, typography, shapes of items, ripples, selection indicat
 
 - The playground Next mode implements the rules above as a custom floating-push container around the stock drawer content and stock `NavigationDrawerItem`s.
 - Visual progress is clamped to `0..1` for every visual value (sidebar translation, page scale, translation, corner radius, shadow) so spring overshoot never produces a negative corner radius; the spring animation itself may still overshoot internally.
-- The leading 24dp edge strip uses `Modifier.systemGestureExclusion()`; the closed-state swipe handler is attached to the demo container as a parent pointer handler (not an overlay), so page controls and scrollables keep working while closed and the drawer stays interactive while open.
+- The leading 24dp edge strip uses `Modifier.systemGestureExclusion()`; the closed-state swipe handler is attached to the demo container as a parent pointer handler (not an overlay) and intercepts only rightward horizontal drags in the Initial pointer pass after slop, so taps, vertical drags, and leftward drags reach page controls and scrollables normally while closed and the drawer stays interactive while open.
+- Drag progress is updated directly inside the gesture loop without launching a coroutine per pointer event; settle animations run in the screen scope and can be interrupted by a new drag.
+- The leading-edge shadow is drawn as a 20dp horizontal gradient band behind the page card and in front of the sidebar, using the same translation/scale geometry as the card, mirrored for RTL, with black peak alpha 18% in light theme and 48% in dark theme scaled by clamped progress.
 - Predictive back preview is not wired in the prototype yet; system back closes the drawer with the spring (same progress model, so it can be added without new tokens).
 - The drawer's own corner radius is 0dp in the prototype; the page card carries the rounded corners.
 
@@ -79,6 +81,6 @@ Content anatomy, colors, typography, shapes of items, ripples, selection indicat
 ## Open questions
 
 - Default vs fast spatial spring token.
-- Whether the page shadow should stay at Level 1 at rest open or ease down.
+- Whether the leading-edge shadow should ease down at rest open.
 - Predictive-back preview integration.
 - Reduced-motion behavior.
