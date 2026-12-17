@@ -66,7 +66,7 @@ fun CatalogScreen(
             item(key = "colors") {
                 ComponentCard(
                     title = "Colors",
-                    subtitle = "M3 color roles · light & dark",
+                    subtitle = "HCT seed · palettes · mock UI",
                     onClick = onOpenColors,
                 )
             }

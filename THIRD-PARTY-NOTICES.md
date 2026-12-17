@@ -1,7 +1,7 @@
 # Third-Party Notices
 
-This repository bundles the following third-party fonts for the Material Next typography
-draft in the Material Playground app.
+This repository bundles the following third-party fonts and libraries for the Material Next
+playgrounds in the Material Playground app.
 
 ## Noto Sans
 
@@ -26,3 +26,12 @@ draft in the Material Playground app.
   `fonts.gstatic.com`.
 - **Use:** Style typeface for the Material Next typography draft (display and headline
   roles, baseline and emphasized).
+
+## Material Color Utilities (Kotlin port)
+
+- **Component:** `com.materialkolor:material-color-utilities` 2.1.1, Kotlin port of Google's
+  Material Color Utilities (<https://github.com/material-foundation/material-color-utilities>),
+  packaged by MaterialKolor (<https://github.com/jordond/materialkolor>).
+- **Copyright:** Copyright (c) 2026 Jordon de Hoog.
+- **License:** MIT License — see <https://github.com/jordond/materialkolor/blob/master/LICENSE>.
+- **Use:** HCT seed colors, tonal palettes, and the Tonal Spot scheme in the Colors playground.
