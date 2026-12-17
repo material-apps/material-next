@@ -73,7 +73,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.drawBehind
-import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
@@ -125,8 +124,8 @@ private const val PAGE_CARD_SCALE = 0.94f
 /** Rest corner radius of the floating page card when the Next sidebar is open. */
 private val PAGE_CARD_CORNER = 16.dp
 
-/** Width of the leading-edge shadow band cast onto the Next sidebar. */
-private val SHADOW_BAND_WIDTH = 20.dp
+/** Width of the subtle inner leading-edge shading band inside the Next page card. */
+private val PAGE_INNER_SHADOW_WIDTH = 20.dp
 
 /**
  * Sidebar playground: a stock Material 3 modal navigation drawer over fake destination content,
@@ -252,9 +251,9 @@ private fun SidebarNextDemo(
     val density = LocalDensity.current
     val flingThresholdPx = with(density) { FLING_VELOCITY_THRESHOLD.toPx() }
     val shadowPeakAlpha = if (MaterialTheme.colorScheme.surface.luminance() < 0.5f) {
-        0.48f
+        0.26f
     } else {
-        0.18f
+        0.10f
     }
 
     var gestureActive by remember { mutableStateOf(false) }
@@ -393,52 +392,6 @@ private fun SidebarNextDemo(
                 )
             }
 
-            // Leading-edge shadow cast by the floating page card onto the sidebar between
-            // the drawer and page layers. There is no ambient or all-around shadow: the
-            // band sits immediately outside the card's leading edge and fades with progress.
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .drawBehind {
-                        val p = progress.value.coerceIn(0f, 1f)
-                        if (p <= 0f) return@drawBehind
-                        val scale = 1f - (1f - PAGE_CARD_SCALE) * p
-                        val cardHeight = size.height * scale
-                        val cardTop = (size.height - cardHeight) / 2f
-                        val cornerRadius = PAGE_CARD_CORNER.toPx() * p
-                        val bandWidth = SHADOW_BAND_WIDTH.toPx()
-                        val edgeColor = Color.Black.copy(alpha = shadowPeakAlpha * p)
-                        val clearColor = Color.Black.copy(alpha = 0f)
-                        if (directionSign > 0f) {
-                            val leadingEdgeX = p * drawerWidthPx
-                            val bandLeft = leadingEdgeX - bandWidth
-                            drawRoundRect(
-                                brush = Brush.horizontalGradient(
-                                    colors = listOf(clearColor, edgeColor),
-                                    startX = bandLeft,
-                                    endX = leadingEdgeX,
-                                ),
-                                topLeft = Offset(bandLeft, cardTop),
-                                size = Size(bandWidth, cardHeight),
-                                cornerRadius = CornerRadius(cornerRadius, cornerRadius),
-                            )
-                        } else {
-                            val leadingEdgeX = size.width - p * drawerWidthPx
-                            val bandRight = leadingEdgeX + bandWidth
-                            drawRoundRect(
-                                brush = Brush.horizontalGradient(
-                                    colors = listOf(edgeColor, clearColor),
-                                    startX = leadingEdgeX,
-                                    endX = bandRight,
-                                ),
-                                topLeft = Offset(leadingEdgeX, cardTop),
-                                size = Size(bandWidth, cardHeight),
-                                cornerRadius = CornerRadius(cornerRadius, cornerRadius),
-                            )
-                        }
-                    },
-            )
-
             // Floating page card above the sidebar: pure linear transforms driven by
             // progress. All visual values use a clamped progress so spring overshoot can
             // never produce a negative corner radius or off-screen overshoot.
@@ -502,6 +455,42 @@ private fun SidebarNextDemo(
                             .padding(padding),
                     )
                 }
+                // Subtle inner leading-edge shading on the floating page card. Drawn above
+                // the Scaffold's opaque surface and clipped by the card's rounded
+                // graphicsLayer shape. Purely visual: no pointer input.
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .drawBehind {
+                            val p = progress.value.coerceIn(0f, 1f)
+                            if (p <= 0f) return@drawBehind
+                            val bandWidth = PAGE_INNER_SHADOW_WIDTH.toPx()
+                            val edgeColor = Color.Black.copy(alpha = shadowPeakAlpha * p)
+                            val clearColor = Color.Black.copy(alpha = 0f)
+                            if (directionSign > 0f) {
+                                drawRect(
+                                    brush = Brush.horizontalGradient(
+                                        colors = listOf(edgeColor, clearColor),
+                                        startX = 0f,
+                                        endX = bandWidth,
+                                    ),
+                                    topLeft = Offset.Zero,
+                                    size = Size(bandWidth, size.height),
+                                )
+                            } else {
+                                val bandLeft = size.width - bandWidth
+                                drawRect(
+                                    brush = Brush.horizontalGradient(
+                                        colors = listOf(clearColor, edgeColor),
+                                        startX = bandLeft,
+                                        endX = size.width,
+                                    ),
+                                    topLeft = Offset(bandLeft, 0f),
+                                    size = Size(bandWidth, size.height),
+                                )
+                            }
+                        },
+                )
                 if (overlayVisible) {
                     // Inert page overlay: the page is not interactive while the sidebar is
                     // open. It sits on the moving card, so drags accumulate deltas.
@@ -878,9 +867,9 @@ private fun SidebarNextExplanation(
         )
         Text(
             text = "In Material Next the sidebar slides in on the base plane while the page " +
-                "lifts toward the viewer and shrinks into a rounded floating card casting a " +
-                "soft leading-edge shadow onto the sidebar. Opening reads as moving into " +
-                "depth rather than an overlay covering the page. The sidebar's content " +
+                "lifts toward the viewer and shrinks into a rounded floating card with a " +
+                "subtle dark gradient shading its inner leading edge. Opening reads as moving " +
+                "into depth rather than an overlay covering the page. The sidebar's content " +
                 "remains stock Material 3.",
             style = MaterialTheme.typography.bodyLarge,
         )
@@ -900,10 +889,11 @@ private fun SidebarNextExplanation(
                 "stays flush with the sidebar's trailing edge.",
         )
         BulletText(
-            "Depth: the page's four corners morph 0dp → 16dp linearly with progress, and a soft " +
-                "leading-edge shadow falls on the sidebar: a 20dp black gradient band, peak " +
-                "alpha 18% light / 48% dark, × progress. There is no ambient or all-around " +
-                "shadow, so the card appears to lift off the base plane.",
+            "Depth: the page's four corners morph 0dp → 16dp linearly with progress, and a " +
+                "subtle 20dp black gradient shades the inside of the card's leading edge: " +
+                "peak alpha 10% light / 26% dark, × progress, clipped by the card shape. " +
+                "There is no outer or ambient shadow, so the card appears to lift off the " +
+                "base plane.",
         )
         BulletText(
             "Scrim: none. The page stays at full brightness.",

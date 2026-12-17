@@ -16,11 +16,11 @@ Material Next keeps the stock drawer's content, colors, typography, item shapes,
 ### Layering and motion
 
 - **Sidebar = sliding base layer.** Full height, pinned to the leading edge, `surfaceContainerLow`, square corners, content inset to system bars. Horizontal translation = `−W × (1 − progress)`: it slides in from off-screen to rest at the leading edge. It sits behind the page.
-- **Page = floating card.** Drawn above the sidebar on an opaque `surface`, clipped to its rounded shape. As progress goes `0 → 1`: scale about center `1 → 0.94`; all four corners `0dp → 16dp` (`shape.large`); leading-edge shadow only: 20dp gradient cast onto the sidebar, black, peak alpha 18% light / 48% dark, × progress, no ambient/all-around shadow; translation = `progress × (W − (1 − 0.94) × windowWidth / 2)`. The translation compensates for the scale-induced leading margin, so the card's leading edge stays flush with the sidebar's trailing edge at every progress.
-- **Depth.** The sidebar slides in on the base plane while the page lifts toward the viewer, shrinks, rounds its corners, and casts a soft leading-edge shadow onto the sidebar. Opening reads as moving into depth rather than an overlay covering the page.
+- **Page = floating card.** Drawn above the sidebar on an opaque `surface`, clipped to its rounded shape. As progress goes `0 → 1`: scale about center `1 → 0.94`; all four corners `0dp → 16dp` (`shape.large`); inner leading-edge shading only: a 20dp black gradient band inside the card's leading edge, dark at the edge and fading inward, peak alpha 10% light / 26% dark, × progress, clipped by the card shape, no outer/ambient shadow; translation = `progress × (W − (1 − 0.94) × windowWidth / 2)`. The translation compensates for the scale-induced leading margin, so the card's leading edge stays flush with the sidebar's trailing edge at every progress.
+- **Depth.** The sidebar slides in on the base plane while the page lifts toward the viewer, shrinks, rounds its corners, and gains subtle inner leading-edge shading. Opening reads as moving into depth rather than an overlay covering the page.
 - **No scrim.** The page stays at full brightness.
 - **All transforms are linear in progress.** No opacity fade; visuals use progress clamped to `0..1`.
-- **Rest state.** At `progress = 1`, the sidebar occupies the leading 82% of the window (capped at 360dp). The page is a 94% card with 16dp corners whose leading edge sits at the sidebar's trailing edge; its trailing part is off-screen, and its visible top, bottom, and leading edges show it floating above the base plane.
+- **Rest state.** At `progress = 1`, the sidebar occupies the leading 82% of the window (capped at 360dp). The page is a 94% card with 16dp corners whose leading edge sits at the sidebar's trailing edge; its trailing part is off-screen, and its visible top, bottom, and leading edges show it lifting above the base plane.
 - **RTL mirroring.** Leading edge and all translation signs mirror for right-to-left layouts.
 - **Spring.** Settle uses the Material 3 Expressive default spatial spring (`MotionScheme.defaultSpatialSpec`). Drag is 1:1 with the pointer.
 
@@ -33,7 +33,7 @@ Material Next keeps the stock drawer's content, colors, typography, item shapes,
 | Sidebar translation | `−W × (1 − progress)` (RTL mirrored) |
 | Page scale | `1 → 0.94` about center, linear with progress |
 | Page corners | all four corners `0dp → 16dp` (`shape.large`), linear with progress |
-| Page shadow | Leading-edge shadow only: 20dp gradient cast onto the sidebar, black, peak alpha 18% light / 48% dark, × progress; no ambient/all-around shadow |
+| Page inner leading-edge shading | 20dp black gradient inside the card's leading edge, dark at the edge fading inward, peak alpha 10% light / 26% dark, × progress, clipped by the card shape; no outer/ambient shadow |
 | Page translation | `progress × (W − (1 − 0.94) × windowWidth / 2)` (RTL mirrored) |
 | Scrim | none |
 
@@ -66,10 +66,10 @@ Content anatomy, colors, typography, shapes of items, ripples, selection indicat
 ### Prototype notes
 
 - The playground Next mode implements the rules above as a custom floating-push container around the stock drawer content and stock `NavigationDrawerItem`s.
-- Visual progress is clamped to `0..1` for every visual value (sidebar translation, page scale, translation, corner radius, shadow) so spring overshoot never produces a negative corner radius; the spring animation itself may still overshoot internally.
+- Visual progress is clamped to `0..1` for every visual value (sidebar translation, page scale, translation, corner radius, inner shading) so spring overshoot never produces a negative corner radius; the spring animation itself may still overshoot internally.
 - The leading 24dp edge strip uses `Modifier.systemGestureExclusion()`; the closed-state swipe handler is attached to the demo container as a parent pointer handler (not an overlay) and intercepts only rightward horizontal drags in the Initial pointer pass after slop, so taps, vertical drags, and leftward drags reach page controls and scrollables normally while closed and the drawer stays interactive while open.
 - Drag progress is updated directly inside the gesture loop without launching a coroutine per pointer event; settle animations run in the screen scope and can be interrupted by a new drag.
-- The leading-edge shadow is drawn as a 20dp horizontal gradient band behind the page card and in front of the sidebar, using the same translation/scale geometry as the card, mirrored for RTL, with black peak alpha 18% in light theme and 48% in dark theme scaled by clamped progress.
+- The inner leading-edge shading is drawn as a 20dp horizontal gradient band inside the page card's leading edge, layered above the card content and automatically clipped by the card's rounded `graphicsLayer` clip+shape, mirrored for RTL, with black peak alpha 10% in light theme and 26% in dark theme scaled by clamped progress; it is non-interactive and hidden at progress 0.
 - Predictive back preview is not wired in the prototype yet; system back closes the drawer with the spring (same progress model, so it can be added without new tokens).
 - The drawer's own corner radius is 0dp in the prototype; the page card carries the rounded corners.
 
@@ -81,6 +81,6 @@ Content anatomy, colors, typography, shapes of items, ripples, selection indicat
 ## Open questions
 
 - Default vs fast spatial spring token.
-- Whether the leading-edge shadow should ease down at rest open.
+- Whether the inner leading-edge shading should ease down at rest open.
 - Predictive-back preview integration.
 - Reduced-motion behavior.
