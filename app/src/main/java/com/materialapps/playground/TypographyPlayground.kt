@@ -8,6 +8,7 @@ package com.materialapps.playground
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -34,6 +35,10 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.Font
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.isSpecified
 import kotlin.math.roundToInt
@@ -70,10 +75,31 @@ private val fontNotes = listOf(
     "Noto Sans — the global fallback family that covers scripts beyond Latin.",
 )
 
+private val nextFontNotes = listOf(
+    "Noto Sans — the readability typeface for title, body, and label styles, baseline " +
+        "and emphasized. OFL-1.1, Google Fonts.",
+    "Unbounded — the style typeface for display and headline styles, baseline and " +
+        "emphasized. OFL-1.1, Google Fonts.",
+    "Both families are bundled locally with the app for this playground; notices are in " +
+        "THIRD-PARTY-NOTICES.md.",
+)
+
+private val NotoSans = FontFamily(
+    Font(R.font.noto_sans_regular, FontWeight.Normal),
+    Font(R.font.noto_sans_medium, FontWeight.Medium),
+    Font(R.font.noto_sans_bold, FontWeight.Bold),
+)
+
+private val Unbounded = FontFamily(
+    Font(R.font.unbounded_regular, FontWeight.Normal),
+    Font(R.font.unbounded_medium, FontWeight.Medium),
+    Font(R.font.unbounded_bold, FontWeight.Bold),
+)
+
 /**
  * Typography playground: shows the stock Material 3 type scale (baseline and emphasized) with
- * Roboto rendered through the Android system font. There is no Material Next typography change
- * yet, so no M3/Next switch is offered here.
+ * Roboto rendered through the Android system font, and a draft Material Next mode that swaps in
+ * Noto Sans for readability roles and Unbounded for display and headline roles.
  */
 @Composable
 fun TypographyPlayground(
@@ -81,14 +107,19 @@ fun TypographyPlayground(
 ) {
     BackHandler { onExit() }
 
+    var isNext by rememberSaveable { mutableStateOf(false) }
     var isEmphasized by rememberSaveable { mutableStateOf(false) }
-    val typography = MaterialTheme.typography
 
     Scaffold(
         topBar = {
             TopAppBar(
                 title = { Text("Typography") },
                 actions = {
+                    TypographyModeSwitch(
+                        isNext = isNext,
+                        onModeSelected = { isNext = it },
+                        modifier = Modifier.padding(end = 4.dp),
+                    )
                     IconButton(onClick = onExit) {
                         Icon(
                             imageVector = Icons.Filled.Close,
@@ -99,64 +130,210 @@ fun TypographyPlayground(
             )
         },
     ) { padding ->
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(padding)
-                .verticalScroll(rememberScrollState())
-                .padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(24.dp),
+        val contentModifier = Modifier
+            .fillMaxSize()
+            .padding(padding)
+        if (isNext) {
+            TypographyNextContent(
+                isEmphasized = isEmphasized,
+                onEmphasizedChange = { isEmphasized = it },
+                modifier = contentModifier,
+            )
+        } else {
+            TypographyStockContent(
+                isEmphasized = isEmphasized,
+                onEmphasizedChange = { isEmphasized = it },
+                modifier = contentModifier,
+            )
+        }
+    }
+}
+
+@Composable
+private fun TypographyModeSwitch(
+    isNext: Boolean,
+    onModeSelected: (Boolean) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val compactPadding = PaddingValues(horizontal = 10.dp, vertical = 0.dp)
+    SingleChoiceSegmentedButtonRow(modifier = modifier) {
+        SegmentedButton(
+            selected = !isNext,
+            onClick = { onModeSelected(false) },
+            shape = SegmentedButtonDefaults.itemShape(index = 0, count = 2),
+            contentPadding = compactPadding,
+            icon = {},
+            label = {
+                Text(
+                    text = "M3",
+                    style = MaterialTheme.typography.labelSmall,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            },
+        )
+        SegmentedButton(
+            selected = isNext,
+            onClick = { onModeSelected(true) },
+            shape = SegmentedButtonDefaults.itemShape(index = 1, count = 2),
+            contentPadding = compactPadding,
+            icon = {},
+            label = {
+                Text(
+                    text = "Next",
+                    style = MaterialTheme.typography.labelSmall,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            },
+        )
+    }
+}
+
+@Composable
+private fun TypographyStockContent(
+    isEmphasized: Boolean,
+    onEmphasizedChange: (Boolean) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val typography = MaterialTheme.typography
+    Column(
+        modifier = modifier
+            .verticalScroll(rememberScrollState())
+            .padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(24.dp),
+    ) {
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text(
+                text = "Roboto",
+                style = MaterialTheme.typography.headlineMedium,
+            )
+            Text(
+                text = "Roboto is the default Material 3 typeface and is rendered here " +
+                    "through the Android system font, so no font file is bundled. The " +
+                    "Material 3 type scale has 15 baseline styles and 15 emphasized styles " +
+                    "across the Display, Headline, Title, Body, and Label roles. This screen " +
+                    "shows stock Material 3; no Material Next typography change exists yet.",
+                style = MaterialTheme.typography.bodyLarge,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+
+        TypeScaleSection(
+            typography = typography,
+            isEmphasized = isEmphasized,
+            onEmphasizedChange = onEmphasizedChange,
+        )
+
+        FontsInfoCard(title = "Fonts in Material 3", notes = fontNotes) {
+            Text(
+                text = "Only Roboto is used here, through the Android system default. " +
+                    "No font files are bundled with the app.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+    }
+}
+
+@Composable
+private fun TypographyNextContent(
+    isEmphasized: Boolean,
+    onEmphasizedChange: (Boolean) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val typography = MaterialTheme.typography
+    Column(
+        modifier = modifier
+            .verticalScroll(rememberScrollState())
+            .padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(24.dp),
+    ) {
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text(
+                text = "Noto Sans + Unbounded",
+                style = MaterialTheme.typography.headlineMedium.withFontFamily(Unbounded),
+            )
+            Text(
+                text = "Draft Material Next typography pairs two typefaces. Noto Sans carries " +
+                    "everyday readability for title, body, and label styles; Unbounded adds " +
+                    "style to display and headline moments. Both apply to baseline and " +
+                    "emphasized styles. Sizes, line heights, tracking, and weights stay on " +
+                    "the stock Material 3 type scale for now; only the font family changes.",
+                style = MaterialTheme.typography.bodyLarge.withFontFamily(NotoSans),
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Text(
+                text = "Draft — no accepted Material Next change yet. See " +
+                    "spec/changes/0002-typography.md.",
+                style = MaterialTheme.typography.bodyMedium.withFontFamily(NotoSans),
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+
+        TypeScaleSection(
+            typography = typography,
+            isEmphasized = isEmphasized,
+            onEmphasizedChange = onEmphasizedChange,
+            isNext = true,
+        )
+
+        FontsInfoCard(
+            title = "Fonts in Material Next (draft)",
+            notes = nextFontNotes,
+            fontFamily = NotoSans,
         ) {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text(
-                    text = "Roboto",
-                    style = MaterialTheme.typography.headlineMedium,
-                )
-                Text(
-                    text = "Roboto is the default Material 3 typeface and is rendered here " +
-                        "through the Android system font, so no font file is bundled. The " +
-                        "Material 3 type scale has 15 baseline styles and 15 emphasized styles " +
-                        "across the Display, Headline, Title, Body, and Label roles. This screen " +
-                        "shows stock Material 3; no Material Next typography change exists yet.",
-                    style = MaterialTheme.typography.bodyLarge,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+            Text(
+                text = "Non-Latin scripts fall back to system fonts for now. Only the font " +
+                    "family is swapped; sizes, line heights, tracking, and weights stay stock.",
+                style = MaterialTheme.typography.bodySmall.withFontFamily(NotoSans),
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+    }
+}
+
+@Composable
+private fun TypeScaleSection(
+    typography: Typography,
+    isEmphasized: Boolean,
+    onEmphasizedChange: (Boolean) -> Unit,
+    isNext: Boolean = false,
+) {
+    val controlLabelStyle = MaterialTheme.typography.labelLarge
+        .withFontFamily(if (isNext) NotoSans else null)
+    Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+        Text(
+            text = "Type scale",
+            style = MaterialTheme.typography.titleLarge
+                .withFontFamily(if (isNext) NotoSans else null),
+        )
+        SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
+            SegmentedButton(
+                selected = !isEmphasized,
+                onClick = { onEmphasizedChange(false) },
+                shape = SegmentedButtonDefaults.itemShape(index = 0, count = 2),
+                label = { Text(text = "Baseline", style = controlLabelStyle) },
+            )
+            SegmentedButton(
+                selected = isEmphasized,
+                onClick = { onEmphasizedChange(true) },
+                shape = SegmentedButtonDefaults.itemShape(index = 1, count = 2),
+                label = { Text(text = "Emphasized", style = controlLabelStyle) },
+            )
+        }
+        Column {
+            typeScale.forEachIndexed { index, entry ->
+                if (index > 0) {
+                    HorizontalDivider()
+                }
+                TypeScaleRow(
+                    entry = entry,
+                    emphasized = isEmphasized,
+                    typography = typography,
+                    isNext = isNext,
                 )
             }
-
-            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                Text(
-                    text = "Type scale",
-                    style = MaterialTheme.typography.titleLarge,
-                )
-                SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
-                    SegmentedButton(
-                        selected = !isEmphasized,
-                        onClick = { isEmphasized = false },
-                        shape = SegmentedButtonDefaults.itemShape(index = 0, count = 2),
-                        label = { Text("Baseline") },
-                    )
-                    SegmentedButton(
-                        selected = isEmphasized,
-                        onClick = { isEmphasized = true },
-                        shape = SegmentedButtonDefaults.itemShape(index = 1, count = 2),
-                        label = { Text("Emphasized") },
-                    )
-                }
-                Column {
-                    typeScale.forEachIndexed { index, entry ->
-                        if (index > 0) {
-                            HorizontalDivider()
-                        }
-                        TypeScaleRow(
-                            entry = entry,
-                            emphasized = isEmphasized,
-                            typography = typography,
-                        )
-                    }
-                }
-            }
-
-            FontsInfoCard()
         }
     }
 }
@@ -166,8 +343,10 @@ private fun TypeScaleRow(
     entry: TypeSample,
     emphasized: Boolean,
     typography: Typography,
+    isNext: Boolean,
 ) {
     val style = styleFor(entry.token, emphasized, typography)
+        .withFontFamily(if (isNext) nextFontFamilyFor(entry.token) else null)
     val tokenLabel = if (emphasized) "${entry.token}Emphasized" else entry.token
 
     Column(
@@ -176,7 +355,8 @@ private fun TypeScaleRow(
     ) {
         Text(
             text = "$tokenLabel · ${sizeLabel(style)}",
-            style = MaterialTheme.typography.labelSmall,
+            style = MaterialTheme.typography.labelSmall
+                .withFontFamily(if (isNext) NotoSans else null),
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
         Text(
@@ -187,7 +367,12 @@ private fun TypeScaleRow(
 }
 
 @Composable
-private fun FontsInfoCard() {
+private fun FontsInfoCard(
+    title: String,
+    notes: List<String>,
+    fontFamily: FontFamily? = null,
+    footnote: @Composable () -> Unit,
+) {
     Surface(
         color = MaterialTheme.colorScheme.surfaceContainerLow,
         shape = MaterialTheme.shapes.large,
@@ -198,25 +383,26 @@ private fun FontsInfoCard() {
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             Text(
-                text = "Fonts in Material 3",
-                style = MaterialTheme.typography.titleMedium,
+                text = title,
+                style = MaterialTheme.typography.titleMedium.withFontFamily(fontFamily),
             )
-            fontNotes.forEach { note ->
+            notes.forEach { note ->
                 Text(
                     text = "•  $note",
-                    style = MaterialTheme.typography.bodyMedium,
+                    style = MaterialTheme.typography.bodyMedium.withFontFamily(fontFamily),
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
-            Text(
-                text = "Only Roboto is used here, through the Android system default. " +
-                    "No font files are bundled with the app.",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
+            footnote()
         }
     }
 }
+
+private fun TextStyle.withFontFamily(family: FontFamily?): TextStyle =
+    if (family != null) copy(fontFamily = family) else this
+
+private fun nextFontFamilyFor(token: String): FontFamily =
+    if (token.startsWith("display") || token.startsWith("headline")) Unbounded else NotoSans
 
 private fun styleFor(
     token: String,

@@ -31,6 +31,7 @@ import androidx.compose.ui.unit.dp
 fun CatalogScreen(
     onOpenSidebar: () -> Unit,
     onOpenTypography: () -> Unit,
+    onOpenColors: () -> Unit,
 ) {
     Scaffold(
         topBar = {
@@ -58,8 +59,15 @@ fun CatalogScreen(
             item(key = "typography") {
                 ComponentCard(
                     title = "Typography",
-                    subtitle = "Roboto · M3 type scale",
+                    subtitle = "Roboto · Noto Sans + Unbounded",
                     onClick = onOpenTypography,
+                )
+            }
+            item(key = "colors") {
+                ComponentCard(
+                    title = "Colors",
+                    subtitle = "M3 color roles · light & dark",
+                    onClick = onOpenColors,
                 )
             }
         }

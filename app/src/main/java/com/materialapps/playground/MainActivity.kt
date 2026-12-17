@@ -13,6 +13,7 @@ import androidx.compose.runtime.setValue
 private const val SCREEN_CATALOG = "catalog"
 private const val SCREEN_SIDEBAR = "sidebar"
 private const val SCREEN_TYPOGRAPHY = "typography"
+private const val SCREEN_COLORS = "colors"
 
 class MainActivity : ComponentActivity() {
 
@@ -45,9 +46,14 @@ private fun PlaygroundApp() {
             onExit = { screen = SCREEN_CATALOG },
         )
 
+        SCREEN_COLORS -> ColorsPlayground(
+            onExit = { screen = SCREEN_CATALOG },
+        )
+
         else -> CatalogScreen(
             onOpenSidebar = { screen = SCREEN_SIDEBAR },
             onOpenTypography = { screen = SCREEN_TYPOGRAPHY },
+            onOpenColors = { screen = SCREEN_COLORS },
         )
     }
 }

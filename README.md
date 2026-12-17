@@ -12,3 +12,4 @@ Repository containing the Material Playground app and the Material Next spec (wo
 - Material 3 guidance referenced or adapted from <https://m3.material.io> is © Google LLC, licensed under CC BY 4.0.
 - Material Symbols icons are used via the Apache-2.0 `androidx.compose.material:material-icons-core` artifact.
 - This project is not affiliated with or endorsed by Google.
+- Bundled fonts and their licenses: see [`THIRD-PARTY-NOTICES.md`](THIRD-PARTY-NOTICES.md).
